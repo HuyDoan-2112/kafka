@@ -5,58 +5,78 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
+	"sync"
 	"time"
 )
 
 func main() {
 	fmt.Printf("Arguments: %v\n", os.Args)
 	if os.Args[1] == "server" {
-		startServer()
+		spawnServer()
 	} else {
-		clientConnect()
+		clientConnect(os.Args[2])
 	}
 
 }
 
-func startServer() {
-	ln, _ := net.Listen("tcp", ":1234")
+func spawnServer() {
+	var wg sync.WaitGroup
+	wg.Go(func() { startServer("10001") })
+	wg.Go(func() { startServer("10002") })
+	wg.Wait()
+
+}
+func startServer(port string) {
+	ln, _ := net.Listen("tcp", ":"+port)
 	conn, _ := ln.Accept()
 	stream_rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
-	header, _ := stream_rw.ReadByte()
-	data, _ := stream_rw.Peek(int(header))
-	fmt.Printf("Received from the client: %s\n", string(data))
 
-	time.Sleep(2000 * time.Millisecond)
+	for {
 
-	stream_rw.Discard(int(header))
-	stream_rw.WriteByte(header)
-	stream_rw.WriteString(string(data))
-	stream_rw.Flush()
+		header, _ := stream_rw.ReadByte()
 
+		data, _ := stream_rw.Peek(int(header))
+		fmt.Printf("Received from the client: %s\n", data)
+		if strings.Trim(string(data), "\n ") == "bye" {
+			break
+		}
+
+		newData := fmt.Sprintf("Received from client: %s", string(data))
+		stream_rw.Discard(int(header))
+		time.Sleep(2000 * time.Millisecond)
+
+		stream_rw.WriteByte(byte(len(newData)))
+		stream_rw.WriteString(newData)
+		stream_rw.Flush()
+
+	}
 	conn.Close()
 }
 
-func clientConnect() {
-	conn, _ := net.Dial("tcp", ":1234")
-
+func clientConnect(port string) {
+	conn, _ := net.Dial("tcp", ":"+port)
 	rd := bufio.NewReader(os.Stdin)
-	line, err := rd.ReadString('\n')
-	if err != nil {
-		return
-	}
-	fmt.Printf("Send to the server: %s\n", line)
-
 	stream_rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
 
-	// write
-	stream_rw.WriteByte(byte(len(line)))
-	stream_rw.WriteString(line)
-	stream_rw.Flush()
+	for {
+		line, err := rd.ReadString('\n')
+		if err != nil {
+			return
+		}
+		fmt.Printf("Send to the server: %s\n", line)
 
-	header, _ := stream_rw.ReadByte()
-	data, _ := stream_rw.Peek(int(header))
-	fmt.Printf("Received from the client: %s\n", string(data))
-	stream_rw.Discard(int(header))
+		// write
+		stream_rw.WriteByte(byte(len(line)))
+		stream_rw.WriteString(line)
+		stream_rw.Flush()
 
-	conn.Close()
+		header, err := stream_rw.ReadByte()
+		if err != nil {
+			return
+		}
+		data, _ := stream_rw.Peek(int(header))
+		fmt.Printf("Received from the client: %s\n", string(data))
+		stream_rw.Discard(int(header))
+	}
 }
