@@ -6,77 +6,66 @@ import (
 	"net"
 	"os"
 	"strings"
-	"sync"
-	"time"
 )
 
 func main() {
 	fmt.Printf("Arguments: %v\n", os.Args)
 	if os.Args[1] == "server" {
-		spawnServer()
-	} else {
-		clientConnect(os.Args[2])
-	}
-
-}
-
-func spawnServer() {
-	var wg sync.WaitGroup
-	wg.Go(func() { startServer("10001") })
-	wg.Go(func() { startServer("10002") })
-	wg.Wait()
-
-}
-func startServer(port string) {
-	ln, _ := net.Listen("tcp", ":"+port)
-	conn, _ := ln.Accept()
-	stream_rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
-
-	for {
-
-		header, _ := stream_rw.ReadByte()
-
-		data, _ := stream_rw.Peek(int(header))
-		fmt.Printf("Received from the client: %s\n", data)
-		if strings.Trim(string(data), "\n ") == "bye" {
-			break
+		var broker = Broker{}
+		err := broker.startBrokerServer()
+		if err != nil {
+			fmt.Printf("Error starting broker: %v\n", err.Error())
 		}
-
-		newData := fmt.Sprintf("Received from client: %s", string(data))
-		stream_rw.Discard(int(header))
-		time.Sleep(2000 * time.Millisecond)
-
-		stream_rw.WriteByte(byte(len(newData)))
-		stream_rw.WriteString(newData)
-		stream_rw.Flush()
-
+	} else {
+		clientConnectTCPandEcho(10000)
 	}
-	conn.Close()
+
 }
 
-func clientConnect(port string) {
-	conn, _ := net.Dial("tcp", ":"+port)
+func writeEchoToStream(stream_rw *bufio.ReadWriter, data string) error {
+	var err error
+	err = stream_rw.WriteByte(byte(len(data) + 1))
+	if err != nil {
+		return err
+	}
+	err = stream_rw.WriteByte(ECHO)
+	if err != nil {
+		return err
+	}
+
+	_, err = stream_rw.WriteString(data)
+	if err != nil {
+		return err
+	}
+	err = stream_rw.Flush()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+func clientConnectTCPandEcho(port int) {
+	conn, _ := net.Dial("tcp", fmt.Sprintf(":%d", port))
+	fmt.Printf("Connected to server at port %v\n", port)
+	// Read input from stdin and write to stream.
 	rd := bufio.NewReader(os.Stdin)
 	stream_rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
-
-	for {
-		line, err := rd.ReadString('\n')
-		if err != nil {
-			return
-		}
-		fmt.Printf("Send to the server: %s\n", line)
-
-		// write
-		stream_rw.WriteByte(byte(len(line)))
-		stream_rw.WriteString(line)
-		stream_rw.Flush()
-
-		header, err := stream_rw.ReadByte()
-		if err != nil {
-			return
-		}
-		data, _ := stream_rw.Peek(int(header))
-		fmt.Printf("Received from the client: %s\n", string(data))
-		stream_rw.Discard(int(header))
+	line, err := rd.ReadString('\n')
+	if err != nil {
+		return
+	} else {
+		// probably panic here
 	}
+
+	fmt.Printf("Sent to server: %s\n", line)
+	writeEchoToStream(stream_rw, strings.Trim(line, "\n"))
+
+	// Try to read back from the stream
+	header, err := stream_rw.ReadByte()
+	if err != nil {
+		return
+	}
+	data, _ := stream_rw.Peek(int(header))
+	fmt.Printf("Receive message from server: %s\n", data)
+	stream_rw.Discard(int(header))
 }

@@ -6,7 +6,21 @@ import (
 	"net"
 )
 
-func readFromStream(stream_rw *bufio.ReadWriter) (*string, error) {
+const BROKER_PORT = 10000
+
+const (
+	ECHO = 1
+	// Other message types
+)
+
+type Message struct {
+	ECHO *string
+	// Other message types
+	A *uint8
+	B *string
+}
+
+func readFromStream(stream_rw *bufio.ReadWriter) ([]byte, error) {
 	var err error
 
 	header, err := stream_rw.ReadByte()
@@ -24,8 +38,7 @@ func readFromStream(stream_rw *bufio.ReadWriter) (*string, error) {
 		return nil, err
 	}
 
-	var data_str = string(data)
-	return &data_str, err
+	return data, err
 }
 
 func writeToStream(stream_rw *bufio.ReadWriter, data string) error {
@@ -45,8 +58,6 @@ func writeToStream(stream_rw *bufio.ReadWriter, data string) error {
 	return nil
 }
 
-const BROKER_PORT = 10000
-
 type Broker struct {
 }
 
@@ -62,14 +73,44 @@ func (b *Broker) startBrokerServer() error {
 		if err != nil {
 			return err
 		}
-
-		// Write it back
-		err = writeToStream(stream_rw, *data)
+		// Process
+		parsed_message := b.parseBrokerMessage(data)
+		if parsed_message != nil {
+			resp, err := b.processBrokerMessage(parsed_message)
+			if err != nil {
+				return err
+			}
+			// Write it back
+			err = writeToStream(stream_rw, resp)
+			if err != nil {
+				return err
+			}
+		}
 
 		err = conn.Close()
 		if err != nil {
 			return err
 		}
 	}
+}
 
+func (b *Broker) parseBrokerMessage(message []byte) *Message {
+	switch message[0] {
+	case ECHO:
+		var st = string(message[1:])
+		return &Message{ECHO: &st}
+	default:
+		return nil
+
+	}
+}
+
+func (b *Broker) processBrokerMessage(message *Message) (string, error) {
+	var err error
+	var resp string
+
+	if message.ECHO != nil {
+		resp = fmt.Sprintf("I have received: %s", *message.ECHO)
+	}
+	return resp, err
 }
