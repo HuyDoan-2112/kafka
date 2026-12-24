@@ -3,9 +3,10 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"os"
-	"strings"
+	"strconv"
 )
 
 func main() {
@@ -16,32 +17,18 @@ func main() {
 		if err != nil {
 			fmt.Printf("Error starting broker: %v\n", err.Error())
 		}
+	} else if os.Args[1] == "producer" {
+		port, err := strconv.ParseInt(os.Args[2], 10, 32)
+		if err != nil {
+			fmt.Printf("Error starting broker: %v\n", err.Error())
+		}
+		producer := Producer{}
+		producer.startProducerServer(int16(port))
+
 	} else {
 		clientConnectTCPandEcho(10000)
 	}
 
-}
-
-func writeEchoToStream(stream_rw *bufio.ReadWriter, data string) error {
-	var err error
-	err = stream_rw.WriteByte(byte(len(data) + 1))
-	if err != nil {
-		return err
-	}
-	err = stream_rw.WriteByte(ECHO)
-	if err != nil {
-		return err
-	}
-
-	_, err = stream_rw.WriteString(data)
-	if err != nil {
-		return err
-	}
-	err = stream_rw.Flush()
-	if err != nil {
-		return err
-	}
-	return nil
 }
 
 func clientConnectTCPandEcho(port int) {
@@ -52,20 +39,26 @@ func clientConnectTCPandEcho(port int) {
 	stream_rw := bufio.NewReadWriter(bufio.NewReader(conn), bufio.NewWriter(conn))
 	line, err := rd.ReadString('\n')
 	if err != nil {
-		return
-	} else {
-		// probably panic here
+		if err == io.EOF {
+			return
+		} else {
+			// probably panic here
+		}
 	}
 
-	fmt.Printf("Sent to server: %s\n", line)
-	writeEchoToStream(stream_rw, strings.Trim(line, "\n"))
+	message := Message{
+		ECHO: &line,
+	}
+	err = writeMessageToStream(stream_rw, message)
+	if err != nil {
+		panic(err)
+	}
 
 	// Try to read back from the stream
-	header, err := stream_rw.ReadByte()
+	resp, err := readMessageFromStream(stream_rw)
 	if err != nil {
-		return
+		panic(err)
 	}
-	data, _ := stream_rw.Peek(int(header))
-	fmt.Printf("Receive message from server: %s\n", data)
-	stream_rw.Discard(int(header))
+
+	fmt.Printf("Receive message from server: %s\n", *resp.R_ECHO)
 }
